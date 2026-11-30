@@ -71,6 +71,8 @@ class SimulatorBacktester:
         race_tuples: List[Dict[str, Any]],
         n_iterations: int = 150,
         master_seed: int = 42,
+        save_report: bool = True,
+        output_file: Optional[Path] = None,
     ) -> BacktestCohortSummary:
         """
         Evaluates simulator on a specified cohort of historical races.
@@ -177,8 +179,10 @@ class SimulatorBacktester:
             scientific_conclusions=summary,
         )
 
-        OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
-        with open(OUTPUT_DIR / "historical_simulation_backtest.json", "w", encoding="utf-8") as f:
-            json.dump(cohort_report.model_dump(), f, indent=2)
+        if save_report:
+            target_path = output_file or (OUTPUT_DIR / "historical_simulation_backtest.json")
+            target_path.parent.mkdir(parents=True, exist_ok=True)
+            with open(target_path, "w", encoding="utf-8") as f:
+                json.dump(cohort_report.model_dump(), f, indent=2)
 
         return cohort_report

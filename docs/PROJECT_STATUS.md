@@ -1,7 +1,7 @@
 # APEX — F1 Intelligence: Project Status
 
-**Last Updated:** 2026-11-14
-**Current Phase:** Phase 8: Research Model Benchmarks, Reusable ML Package & Multi-Model Evaluation (Phase 8.1 Delivered; Phase 8.2 In Progress)
+**Last Updated:** 2026-11-30
+**Current Phase:** Phase 8: Research Model Benchmarks, Reusable ML Package & Multi-Model Evaluation (Phase 8.1 Delivered; Repository Audit & Debt Cleanup In Progress; Stage 8.2 Pending Scoping Review)
 **Overall Status:** GREEN (Stage 8.1 Shared ML Package Foundation implemented at repository root `ml/`; canonical contracts `ForecastResult`, `BasePredictiveModel`, `BaseRankingModel` defined; canonical registry for `ELO_R3` and `M0`–`M5` established; candidate pool schema with outcome-independent sorting and grid-zero handling validated; proper scoring rules [multiclass log loss, Brier score, tie-aware top-1, fractional top-1 credit] independently tested against analytical toy cases; 35 unit tests in `tests/test_ml_base.py`; full test suite expanded to 162 passing tests with zero regressions; EXP-0001 through EXP-0006 artifacts preserved intact)
 
 ---

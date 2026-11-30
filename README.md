@@ -2,9 +2,9 @@
 
 > **Every lap. Every variable. Every possibility.**
 
-[![Milestone](https://img.shields.io/badge/Milestone-Phase%207%20Complete%20%2F%20Phase%208%20Authorized-00E5FF.svg)](docs/implementation/CURRENT_MILESTONE.md)
+[![Milestone](https://img.shields.io/badge/Milestone-Phase%208.1%20Delivered%20%2F%20Audit%20Complete-00E5FF.svg)](docs/implementation/CURRENT_MILESTONE.md)
 [![Status](https://img.shields.io/badge/Status-Verified%20%26%20Authorized-brightgreen.svg)](docs/PROJECT_STATUS.md)
-[![Backend Tests](https://img.shields.io/badge/Pytest-126%20Passing-success.svg)](tests/)
+[![Backend Tests](https://img.shields.io/badge/Pytest-162%20Passing-success.svg)](tests/)
 [![Frontend](https://img.shields.io/badge/Next.js-14.2.35-black.svg)](frontend/)
 [![License](https://img.shields.io/badge/License-Proprietary%20%2F%20Research-red.svg)](#)
 
@@ -28,6 +28,7 @@ APEX is structured into a modular analytical platform combining backend engineer
 | **Circuit Geometry & Replay** | Track Map Engine | Multi-circuit geometry registry (`backend/geometry/`) with centerline spline models for Yas Marina and Silverstone; streaming Parquet telemetry storage; causal replay engine with zero lookahead; 60fps HTML5 Canvas track map with driver-following mode and telemetry HUD. |
 | **Regulation Intelligence** | Rule Engine | Effective-dated technical and sporting rules engine (`backend/regulations/`) audited against official FIA Category 2182 specifications for 2026 regulations. |
 | **Forecasting Engine** | Multi-Checkpoint Pipeline | Sequential point-in-time probabilistic forecasting (`backend/forecasting/`) across $T_0$ (Pre-Weekend), $T_1$ (Post-FP1), $T_2$ (Post-FP2), $T_3$ (Post-FP3), $T_4$ (Post-Qualifying), and $T_5$ (Pre-Race with grid penalties). Plackett-Luce forward choice ranking enforces exact multi-output probability sums ($\sum p_{\text{podium}} = 3.0$, $\sum p_{\text{top5}} = 5.0$, $\sum E[\text{pos}] = N(N+1)/2$). |
+| **Shared ML Framework** | Unified Modeling Foundation | Reusable ML package (`ml/`) defining standard model contracts (`ForecastResult`, `BasePredictiveModel`, `BaseRankingModel`), canonical registry for `ELO_R3` and `M0`–`M5`, candidate schema with outcome-independent sorting, and proper scoring evaluation metrics (`multiclass_log_loss`, `multiclass_brier_score`, `tie_aware_top1`, `fractional_top1_credit`). |
 | **Race Strategy Simulator** | Monte Carlo Engine | Discrete-lap stochastic race simulator (`backend/simulation/`) with non-linear tyre thermal and wear degradation, fuel load lap-time sensitivity, pit transit losses, aerodynamic wake dirty air, DRS overtaking dynamics, mechanical reliability hazards, and 5 counterfactual strategic policies evaluated with Common Random Numbers (CRN). |
 | **Web Client** | Strategy Terminal | Next.js 14 (`^14.2.0`, resolved `14.2.35`) client with React 18, TypeScript, Tailwind CSS, dark technical styling, interactive circuit canvas, and strategy simulation terminal. |
 

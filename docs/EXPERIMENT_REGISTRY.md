@@ -21,8 +21,11 @@ Every substantive experiment must be documented here with its exact configuratio
 | `EXP-0002-M4` | LightGBM Gradient Boosted Trees | $T_5$ | Tree-Based GBDT | Primary 2018–2024 (149 races) | 1.409149 | 0.628561 | **0.530201** | `COMPLETED` | `artifacts/reports/EXP-0002/` |
 | `EXP-0003` | Walk-Forward Probability Calibration | $T_5$ | Post-Hoc Calibrator | Primary 2018–2024 (149 races) | M3: 1.3552 / M4: 1.3876 | M3: 0.6127 / M4: 0.6225 | M3: 0.5168 / M4: 0.5302 | `COMPLETED` | `artifacts/reports/EXP-0003/` |
 | `EXP-0004` | Direct Plackett-Luce Top-Choice Model | $T_5$ | Multinomial Choice | Primary 2018–2024 (149 races) | **1.351747** | **0.596564** | **0.543624** | `COMPLETED` | `artifacts/reports/EXP-0004/` |
-| `EXP-0005` | FP2 Stint Pace Degradation GBDT | $T_2$ | GBDT + Telemetry | Modern 2021–2024 | `[TBD]` | `[TBD]` | `[TBD]` | `PLANNED` | — |
-| `EXP-0006` | Telemetry Ablation Series | $T_4$ | GBDT + Car Telemetry | Modern 2023–2024 | `[TBD]` | `[TBD]` | `[TBD]` | `PLANNED` | — |
+| `EXP-0005` | Multi-Checkpoint Sequential Ledger & Practice Audit | $T_0 \dots T_5$ | Sequential Pipeline | Primary 2018–2024 (149 races) | 1.3552 ($T_5$) | 0.6127 ($T_5$) | 0.5168 ($T_5$) | `COMPLETED` | `artifacts/reports/EXP-0005/` |
+| `EXP-0006` | Monte Carlo Strategy Dynamics Simulator | $T_5$ Sim | Discrete-Lap MC | 2024 Abu Dhabi GP (10,000 paired draws) | CRN >99.9% Var Red. | $p = 9 \times 10^{-5}$ | SC-Reactive beats 1-Stop | `COMPLETED` | `artifacts/reports/EXP-0006/` |
+
+> [!NOTE]
+> Detailed experiment methodology, execution logs, and provenance audits for all experiments (EXP-0001 through EXP-0006) are maintained canonically in [docs/experiments/EXPERIMENT_INDEX.md](experiments/EXPERIMENT_INDEX.md) and [docs/experiments/RESULTS_SUMMARY.md](experiments/RESULTS_SUMMARY.md).
 
 ---
 

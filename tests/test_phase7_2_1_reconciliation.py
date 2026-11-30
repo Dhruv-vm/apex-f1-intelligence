@@ -258,7 +258,7 @@ def test_historical_backtest_full_field_probability_vector():
     """Verifies that historical backtest outputs exact full-field probability vectors and mathematically exact log-loss."""
     backtester = SimulatorBacktester()
     races = [{"season": 2024, "round": 24, "track_condition": TrackCondition.DRY}]
-    res = backtester.run_backtest_cohort(races, n_iterations=30, master_seed=42)
+    res = backtester.run_backtest_cohort(races, n_iterations=30, master_seed=42, save_report=False)
 
     eval_race = res.race_evaluations[0]
     assert len(eval_race.full_field_probability_vector) == 20
