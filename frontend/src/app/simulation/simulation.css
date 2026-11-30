@@ -1,0 +1,116 @@
+/* Strategy simulator */
+
+.sim-modalities {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 1px;
+  margin-bottom: 20px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--line);
+  overflow: hidden;
+}
+.sim-modality {
+  background: var(--surface);
+  padding: 12px 14px;
+}
+.sim-modality-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 10.5px;
+  font-weight: 800;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+}
+.sim-modality-tag i {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+}
+.sim-modality p {
+  margin: 6px 0 0;
+  font-size: 12px;
+  color: var(--text-3);
+  line-height: 1.45;
+}
+
+.sim-grid {
+  display: grid;
+  grid-template-columns: 340px minmax(0, 1fr);
+  gap: 20px;
+  align-items: start;
+}
+.sim-setup {
+  position: sticky;
+  top: calc(var(--topbar-h) + 20px);
+}
+.sim-two {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+
+.sim-circuit {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 1px;
+  background: var(--line);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  overflow: hidden;
+  font-size: 12px;
+}
+.sim-circuit > div {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 7px 10px;
+  background: var(--bg-elev);
+}
+
+.sim-note {
+  padding: 14px 16px;
+  border-radius: var(--radius);
+  border: 1px solid var(--line);
+  border-left: 2px solid var(--blue);
+  background: var(--surface);
+}
+.sim-note p {
+  margin: 6px 0 0;
+  color: var(--text-2);
+  font-size: 13px;
+  line-height: 1.55;
+  white-space: normal;
+}
+
+.prob {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 118px;
+}
+.prob .bar {
+  width: 44px;
+  min-width: 44px;
+  flex: none;
+}
+.prob .mono {
+  font-size: 12.5px;
+}
+
+.hist {
+  display: block;
+}
+
+@media (max-width: 1100px) {
+  .sim-modalities {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .sim-grid {
+    grid-template-columns: 1fr;
+  }
+  .sim-setup {
+    position: static;
+  }
+}

@@ -1,90 +1,57 @@
 'use client';
 
 import React from 'react';
-import { ReplayDriver, CarState } from '../../types/replay';
+import { ReplayDriver } from '../../types/replay';
+import { StandingRow, fmtGap, teamColor } from '../../lib/replay/engine';
+
+export type GapMode = 'interval' | 'leader';
 
 interface TimingTowerProps {
+  rows: StandingRow[];
   drivers: Record<number, ReplayDriver>;
-  cars: Record<string, CarState>;
-  selectedDriverNumber: number | null;
-  onSelectDriver: (driverNumber: number) => void;
+  selected: number | null;
+  onSelect: (n: number) => void;
+  mode: GapMode;
 }
 
-export const TimingTower: React.FC<TimingTowerProps> = ({
-  drivers,
-  cars,
-  selectedDriverNumber,
-  onSelectDriver,
-}) => {
-  // Sort drivers: if we have cars, sort by speed descending or driver number
-  const driverList = Object.values(drivers);
+const ROW_H = 34;
+
+export function TimingTower({ rows, drivers, selected, onSelect, mode }: TimingTowerProps) {
+  // Render in stable driver-number order and move rows with transforms, so
+  // overtakes animate instead of the list re-shuffling instantly.
+  const stable = [...rows].sort((a, b) => a.driver_number - b.driver_number);
 
   return (
-    <div className="bg-slate-900 border border-slate-800 rounded-xl overflow-hidden shadow-xl flex flex-col h-[650px] w-72">
-      <div className="bg-slate-950 px-4 py-3 border-b border-slate-800 flex items-center justify-between">
-        <h3 className="text-xs font-mono font-bold tracking-wider uppercase text-slate-300">
-          Timing Tower
-        </h3>
-        <span className="text-[11px] font-mono text-slate-500">
-          {Object.keys(cars).length} Active
-        </span>
-      </div>
-
-      <div className="overflow-y-auto flex-1 divide-y divide-slate-800/60 custom-scrollbar">
-        {driverList.map((driver, idx) => {
-          const car = cars[driver.driver_number.toString()];
-          const isSelected = selectedDriverNumber === driver.driver_number;
-          const speed = car?.speed ?? null;
-          const gear = car?.gear ?? null;
-
-          return (
-            <div
-              key={driver.driver_number}
-              onClick={() => onSelectDriver(driver.driver_number)}
-              className={`flex items-center px-3 py-2 text-xs font-mono cursor-pointer transition select-none ${
-                isSelected
-                  ? 'bg-slate-800/90 border-l-4'
-                  : 'hover:bg-slate-800/40 border-l-4 border-l-transparent'
-              }`}
-              style={{
-                borderLeftColor: isSelected ? driver.color : undefined,
-              }}
-            >
-              {/* Position / Index */}
-              <span className="w-5 text-slate-500 font-bold">{idx + 1}</span>
-
-              {/* Team Color Pill */}
-              <span
-                className="w-1.5 h-4 rounded-sm mr-2"
-                style={{ backgroundColor: driver.color }}
-              />
-
-              {/* Driver Code & Number */}
-              <div className="flex-1 flex flex-col">
-                <div className="flex items-center gap-1.5">
-                  <span className={`font-bold ${isSelected ? 'text-white' : 'text-slate-200'}`}>
-                    {driver.code}
-                  </span>
-                  <span className="text-[10px] text-slate-500">#{driver.driver_number}</span>
-                </div>
-                <span className="text-[10px] text-slate-400 truncate max-w-[90px]">
-                  {driver.team}
-                </span>
-              </div>
-
-              {/* Live Speed & Gear */}
-              <div className="flex flex-col items-end">
-                <span className="font-bold text-amber-400">
-                  {speed !== null ? `${speed} km/h` : '—'}
-                </span>
-                <span className="text-[10px] text-slate-400">
-                  {gear !== null ? `G${gear}` : ''}
-                </span>
-              </div>
-            </div>
-          );
-        })}
-      </div>
+    <div className="tower" style={{ height: rows.length * ROW_H }} role="list" aria-label="Running order">
+      {stable.map((r) => {
+        const d = drivers[r.driver_number];
+        const col = teamColor(d?.color);
+        const delta = r.startPosition !== null && r.active ? r.startPosition - r.position : 0;
+        const gap = r.position === 1 ? null : mode === 'interval' ? r.interval : r.gapToLeader;
+        return (
+          <div
+            key={r.driver_number}
+            role="listitem"
+            className={`tower-row${selected === r.driver_number ? ' sel' : ''}${r.active ? '' : ' out'}`}
+            style={{ transform: `translateY(${(r.position - 1) * ROW_H}px)` }}
+            onClick={() => onSelect(r.driver_number)}
+            title={d ? `${d.name} · ${d.team}` : `#${r.driver_number}`}
+          >
+            <span className="tower-pos">{r.position}</span>
+            <span className="team-chip" style={{ background: col }} />
+            <span className="tower-code">{d?.code ?? r.driver_number}</span>
+            <span className="tower-team">{d?.team ?? ''}</span>
+            {r.position === 1 ? (
+              <span className="tower-gap leader">{r.active ? 'LEADER' : '—'}</span>
+            ) : (
+              <span className="tower-gap">{r.active ? fmtGap(gap) : 'NO DATA'}</span>
+            )}
+            <span className={`tower-delta ${delta > 0 ? 'up' : delta < 0 ? 'down' : 'same'}`}>
+              {delta > 0 ? `▲${delta}` : delta < 0 ? `▼${-delta}` : '–'}
+            </span>
+          </div>
+        );
+      })}
     </div>
   );
-};
+}

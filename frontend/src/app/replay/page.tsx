@@ -1,312 +1,444 @@
 'use client';
 
-import React, { useEffect, useState, useRef, useMemo } from 'react';
-import Link from 'next/link';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import './replay.css';
 import { apexApi } from '../../lib/api-client';
-import { CircuitGeometry, ReplayManifest, ReplayFrame, ReplayDriver, CarState } from '../../types/replay';
-import { CircuitCanvas } from '../../components/replay/CircuitCanvas';
-import { ReplayControls } from '../../components/replay/ReplayControls';
-import { TimingTower } from '../../components/replay/TimingTower';
-import { TelemetryHUD } from '../../components/replay/TelemetryHUD';
+import { CircuitGeometry, ReplayDriver, ReplayManifest } from '../../types/replay';
+import { ReplayModel, loadAllFrames } from '../../lib/replay/engine';
+import { TrackCanvas, TrackCanvasHandle, LabelMode } from '../../components/replay/TrackCanvas';
+import { TimingTower, GapMode } from '../../components/replay/TimingTower';
+import { DriverPanel } from '../../components/replay/DriverPanel';
+import { Transport, SPEEDS } from '../../components/replay/Transport';
 
-interface EventOption {
-  id: number;
-  name: string;
+interface ReplayEvent {
+  id: string;
+  title: string;
+  short: string;
   circuitRef: string;
-  circuitName: string;
   sessionId: number;
-  sessionName: string;
+  session: string;
 }
 
-const AVAILABLE_REPLAY_EVENTS: EventOption[] = [
+const EVENTS: ReplayEvent[] = [
   {
-    id: 1,
-    name: '2024 Abu Dhabi Grand Prix (Round 24)',
+    id: 'abu-dhabi-2024',
+    title: 'Abu Dhabi Grand Prix 2024',
+    short: 'Abu Dhabi',
     circuitRef: 'yas_marina',
-    circuitName: 'Yas Marina Circuit',
     sessionId: 9662,
-    sessionName: 'Race (Opening Lap Replay)',
+    session: 'Race',
   },
   {
-    id: 2,
-    name: '2024 British Grand Prix (Round 12)',
+    id: 'british-2024',
+    title: 'British Grand Prix 2024',
+    short: 'Silverstone',
     circuitRef: 'silverstone',
-    circuitName: 'Silverstone Circuit',
     sessionId: 9558,
-    sessionName: 'Race (Opening Lap Replay)',
+    session: 'Race',
   },
 ];
 
+const FRAME_INTERVAL_MS = 250;
+const UI_TICK_MS = 80;
+
+type Phase = 'idle' | 'meta' | 'frames' | 'ready' | 'error';
+
 export default function ReplayPage() {
-  const [selectedEventId, setSelectedEventId] = useState<number>(AVAILABLE_REPLAY_EVENTS[0].id);
+  const [eventId, setEventId] = useState(EVENTS[0].id);
+  const event = EVENTS.find((e) => e.id === eventId) ?? EVENTS[0];
+
   const [geometry, setGeometry] = useState<CircuitGeometry | null>(null);
   const [manifest, setManifest] = useState<ReplayManifest | null>(null);
-  const [frames, setFrames] = useState<ReplayFrame[]>([]);
-  const [loading, setLoading] = useState<boolean>(true);
+  const [model, setModel] = useState<ReplayModel | null>(null);
+  const [phase, setPhase] = useState<Phase>('idle');
+  const [progress, setProgress] = useState(0);
   const [error, setError] = useState<string | null>(null);
+  const [reloadKey, setReloadKey] = useState(0);
 
-  // Playback state
-  const [isPlaying, setIsPlaying] = useState<boolean>(false);
-  const [currentTimeMs, setCurrentTimeMs] = useState<number>(0);
-  const [playbackSpeed, setPlaybackSpeed] = useState<number>(1.0);
-  const [selectedDriverNumber, setSelectedDriverNumber] = useState<number | null>(4); // Norris by default
+  const [playing, setPlaying] = useState(false);
+  const [speed, setSpeed] = useState(1);
+  const [smooth, setSmooth] = useState(true);
+  const [selected, setSelected] = useState<number | null>(null);
+  const [labels, setLabels] = useState<LabelMode>('all');
+  const [trails, setTrails] = useState(true);
+  const [follow, setFollow] = useState(false);
+  const [gapMode, setGapMode] = useState<GapMode>('interval');
 
-  const lastAnimTimeRef = useRef<number | null>(null);
-  const animFrameIdRef = useRef<number | null>(null);
+  // Replay clock lives in a ref (read by the canvas every animation frame);
+  // React state is only updated at UI_TICK_MS for the tower / HUD.
+  const timeRef = useRef(0);
+  const [uiTime, setUiTime] = useState(0);
+  const canvasApi = useRef<TrackCanvasHandle | null>(null);
 
-  const currentEvent = useMemo(
-    () => AVAILABLE_REPLAY_EVENTS.find((e) => e.id === selectedEventId) || AVAILABLE_REPLAY_EVENTS[0],
-    [selectedEventId]
-  );
+  /* ---------------- Loading ---------------- */
 
-  // Load Event Geometry, Manifest, and Frames when event changes
   useEffect(() => {
-    let isMounted = true;
-    setIsPlaying(false);
-    setFrames([]);
+    const signal = { cancelled: false };
+    setPlaying(false);
+    setModel(null);
     setGeometry(null);
     setManifest(null);
+    setError(null);
+    setProgress(0);
+    setPhase('meta');
 
-    async function loadEventData() {
+    (async () => {
       try {
-        setLoading(true);
-        setError(null);
-
-        // Fetch circuit geometry & manifest in parallel
-        const [geomData, manifestData] = await Promise.all([
-          apexApi.getCircuitGeometry(currentEvent.circuitRef),
-          apexApi.getReplayManifest(currentEvent.sessionId),
+        const [geom, man] = await Promise.all([
+          apexApi.getCircuitGeometry(event.circuitRef),
+          apexApi.getReplayManifest(event.sessionId),
         ]);
+        if (signal.cancelled) return;
+        setGeometry(geom);
+        setManifest(man);
+        timeRef.current = man.start_epoch_ms;
+        setUiTime(man.start_epoch_ms);
+        setPhase('frames');
 
-        if (!isMounted) return;
-        setGeometry(geomData);
-        setManifest(manifestData);
-        setCurrentTimeMs(manifestData.start_epoch_ms);
+        const frames = await loadAllFrames(man, FRAME_INTERVAL_MS, (f) => setProgress(f), signal);
+        if (signal.cancelled) return;
+        const m = new ReplayModel(frames, geom, man);
+        setModel(m);
 
-        // Select first driver or Norris if present
-        if (manifestData.drivers.length > 0) {
-          const hasNorris = manifestData.drivers.some((d) => d.driver_number === 4);
-          setSelectedDriverNumber(hasNorris ? 4 : manifestData.drivers[0].driver_number);
-        }
-
-        // Fetch full frame sequence
-        const framesData = await apexApi.getReplayFrames(
-          currentEvent.sessionId,
-          manifestData.start_epoch_ms,
-          manifestData.end_epoch_ms,
-          250 // 4.0 Hz smooth frame resolution
+        // Default selection: the race leader at the first frame.
+        const first = m.standingsAt(man.start_epoch_ms, false).find((r) => r.active);
+        setSelected((prev) =>
+          prev !== null && man.drivers.some((d) => d.driver_number === prev)
+            ? prev
+            : first?.driver_number ?? man.drivers[0]?.driver_number ?? null
         );
-
-        if (!isMounted) return;
-        setFrames(framesData.frames);
-      } catch (err: unknown) {
-        if (!isMounted) return;
-        console.error('Failed to load replay data:', err);
+        setPhase('ready');
+      } catch (err) {
+        if (signal.cancelled) return;
+        console.error('Replay load failed', err);
         setError(err instanceof Error ? err.message : 'Unknown error loading replay');
-      } finally {
-        if (isMounted) setLoading(false);
+        setPhase('error');
       }
-    }
+    })();
 
-    loadEventData();
     return () => {
-      isMounted = false;
+      signal.cancelled = true;
     };
-  }, [currentEvent]);
+  }, [event.circuitRef, event.sessionId, reloadKey]);
 
-  // Map drivers dictionary by driver_number for quick lookup
-  const driversMap = useMemo<Record<number, ReplayDriver>>(() => {
-    if (!manifest) return {};
+  /* ---------------- Clock ---------------- */
+
+  const startMs = manifest?.start_epoch_ms ?? 0;
+  const endMs = manifest?.end_epoch_ms ?? 0;
+
+  const seek = useCallback(
+    (t: number) => {
+      if (!manifest) return;
+      const c = Math.max(manifest.start_epoch_ms, Math.min(manifest.end_epoch_ms, t));
+      timeRef.current = c;
+      setUiTime(c);
+    },
+    [manifest]
+  );
+
+  useEffect(() => {
+    if (!playing || !manifest) return;
+    let raf = 0;
+    let last: number | null = null;
+    let lastUi = 0;
+    const tick = (now: number) => {
+      if (last === null) last = now;
+      const dt = Math.min(100, now - last) * speed; // clamp to avoid jumps after tab switch
+      last = now;
+      let t = timeRef.current + dt;
+      if (t >= manifest.end_epoch_ms) {
+        t = manifest.end_epoch_ms;
+        timeRef.current = t;
+        setUiTime(t);
+        setPlaying(false);
+        return;
+      }
+      timeRef.current = t;
+      if (now - lastUi >= UI_TICK_MS) {
+        lastUi = now;
+        setUiTime(t);
+      }
+      raf = requestAnimationFrame(tick);
+    };
+    raf = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(raf);
+  }, [playing, speed, manifest]);
+
+  const togglePlay = useCallback(() => {
+    if (!manifest || phase !== 'ready') return;
+    if (!playing && timeRef.current >= manifest.end_epoch_ms) seek(manifest.start_epoch_ms);
+    setPlaying((p) => !p);
+  }, [manifest, phase, playing, seek]);
+
+  /* ---------------- Keyboard ---------------- */
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const tag = (e.target as HTMLElement)?.tagName;
+      if (tag === 'INPUT' || tag === 'SELECT' || tag === 'TEXTAREA') return;
+      if (e.code === 'Space') {
+        e.preventDefault();
+        togglePlay();
+      } else if (e.key === 'ArrowLeft') {
+        e.preventDefault();
+        seek(timeRef.current - (e.shiftKey ? 5000 : 1000));
+      } else if (e.key === 'ArrowRight') {
+        e.preventDefault();
+        seek(timeRef.current + (e.shiftKey ? 5000 : 1000));
+      } else if (e.key === 'Home') {
+        seek(startMs);
+      } else if (e.key === 'f' || e.key === 'F') {
+        setFollow((f) => !f);
+      } else if (e.key === 'l' || e.key === 'L') {
+        setLabels((l) => (l === 'all' ? 'selected' : 'all'));
+      } else if (e.key === ']') {
+        setSpeed((s) => SPEEDS[Math.min(SPEEDS.length - 1, SPEEDS.indexOf(s) + 1)] ?? s);
+      } else if (e.key === '[') {
+        setSpeed((s) => SPEEDS[Math.max(0, SPEEDS.indexOf(s) - 1)] ?? s);
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [togglePlay, seek, startMs]);
+
+  /* ---------------- Derived ---------------- */
+
+  const drivers = useMemo<Record<number, ReplayDriver>>(() => {
     const map: Record<number, ReplayDriver> = {};
-    manifest.drivers.forEach((d) => {
-      map[d.driver_number] = d;
-    });
+    manifest?.drivers.forEach((d) => (map[d.driver_number] = d));
     return map;
   }, [manifest]);
 
-  // Find the closest frame at or before currentTimeMs (strict causal ordering)
-  const currentFrame = useMemo<ReplayFrame | null>(() => {
-    if (!frames || frames.length === 0) return null;
+  const standings = useMemo(() => (model ? model.standingsAt(uiTime, smooth) : []), [model, uiTime, smooth]);
+  const leaderLap = standings[0]?.active ? standings[0].lap : null;
+  const selectedStanding = standings.find((r) => r.driver_number === selected) ?? null;
+  const selectedTelemetry = model && selected !== null ? model.telemetryAt(selected, uiTime) : null;
+  const activeCount = standings.filter((r) => r.active).length;
 
-    let bestFrame: ReplayFrame = frames[0];
-    for (let i = 0; i < frames.length; i++) {
-      if (frames[i].timestamp_ms <= currentTimeMs) {
-        bestFrame = frames[i];
-      } else {
-        break; // Frames are sorted monotonically
-      }
-    }
-    return bestFrame;
-  }, [frames, currentTimeMs]);
+  const coverageLabel =
+    manifest?.coverage_type === 'OPENING_LAP_REPLAY_WINDOW' ? 'Opening lap' : manifest?.coverage_type?.replace(/_/g, ' ').toLowerCase();
 
-  const activeCars = useMemo<Record<string, CarState>>(() => {
-    return currentFrame ? currentFrame.cars : {};
-  }, [currentFrame]);
-
-  // High-Precision Animation Loop
-  useEffect(() => {
-    if (!isPlaying || !manifest) {
-      lastAnimTimeRef.current = null;
-      if (animFrameIdRef.current) {
-        cancelAnimationFrame(animFrameIdRef.current);
-        animFrameIdRef.current = null;
-      }
-      return;
-    }
-
-    const animate = (perfTime: number) => {
-      if (lastAnimTimeRef.current === null) {
-        lastAnimTimeRef.current = perfTime;
-      }
-
-      const deltaMs = (perfTime - lastAnimTimeRef.current) * playbackSpeed;
-      lastAnimTimeRef.current = perfTime;
-
-      setCurrentTimeMs((prev) => {
-        const nextTime = prev + deltaMs;
-        if (nextTime >= manifest.end_epoch_ms) {
-          setIsPlaying(false);
-          return manifest.end_epoch_ms;
-        }
-        return nextTime;
-      });
-
-      animFrameIdRef.current = requestAnimationFrame(animate);
-    };
-
-    animFrameIdRef.current = requestAnimationFrame(animate);
-
-    return () => {
-      if (animFrameIdRef.current) {
-        cancelAnimationFrame(animFrameIdRef.current);
-      }
-    };
-  }, [isPlaying, playbackSpeed, manifest]);
-
-  const selectedDriver = selectedDriverNumber !== null ? driversMap[selectedDriverNumber] || null : null;
-  const selectedCarState = selectedDriverNumber !== null ? activeCars[selectedDriverNumber.toString()] || null : null;
+  /* ---------------- Render ---------------- */
 
   return (
-    <div className="min-h-screen bg-slate-950 text-slate-100 flex flex-col font-sans">
-      {/* Top Navbar */}
-      <header className="border-b border-slate-800 bg-slate-900/60 backdrop-blur-md sticky top-0 z-50 px-6 py-3 flex flex-wrap items-center justify-between gap-4">
-        <div className="flex items-center gap-4">
-          <Link
-            href="/"
-            className="text-xs font-mono text-slate-400 hover:text-white px-2 py-1 rounded bg-slate-800 hover:bg-slate-700 transition"
-          >
-            ← Overview
-          </Link>
-          <div className="h-4 w-px bg-slate-700" />
-          <div>
-            <h1 className="text-base font-bold font-mono text-white flex items-center gap-2">
-              <span className="text-red-500 font-black">APEX</span>
-              <span className="text-slate-400 font-light">/</span>
-              <span>HISTORICAL RACE REPLAY</span>
-            </h1>
-            <p className="text-[11px] font-mono text-slate-400">
-              Multi-Circuit Coordinate Calibration & High-Frequency Multi-Car Replay
-            </p>
+    <div className="rp">
+      <div className="rp-head">
+        <div className="rp-title">
+          <div className="row" style={{ gap: 8 }}>
+            <span className="dot live" />
+            <span className="eyebrow accent">Historical replay</span>
+          </div>
+          <h1>{event.title}</h1>
+          <div className="sub">
+            {manifest?.circuit_name ?? '—'} · {event.session}
+            {coverageLabel ? ` · ${coverageLabel}` : ''}
+            {manifest ? ` · ${manifest.driver_count} cars · ${manifest.sample_rate_hz} Hz` : ''}
           </div>
         </div>
-
-        {/* Grand Prix & Session Selector */}
-        <div className="flex items-center gap-3">
-          <div className="flex items-center gap-2 bg-slate-900 border border-slate-700 rounded-lg px-3 py-1.5 shadow-sm">
-            <span className="text-[11px] font-mono text-slate-400 uppercase font-bold">Event:</span>
-            <select
-              value={selectedEventId}
-              onChange={(e) => setSelectedEventId(Number(e.target.value))}
-              className="bg-transparent text-xs font-mono text-white font-semibold focus:outline-none cursor-pointer"
+        <div className="spacer" />
+        <div className="rp-events" role="tablist" aria-label="Replay session">
+          {EVENTS.map((e) => (
+            <button
+              key={e.id}
+              role="tab"
+              aria-selected={e.id === eventId}
+              className={`rp-event${e.id === eventId ? ' active' : ''}`}
+              onClick={() => setEventId(e.id)}
             >
-              {AVAILABLE_REPLAY_EVENTS.map((ev) => (
-                <option key={ev.id} value={ev.id} className="bg-slate-900 text-white">
-                  {ev.name} — {ev.circuitName}
-                </option>
-              ))}
-            </select>
-          </div>
-
-          <span className="flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-emerald-500/10 border border-emerald-500/30 text-[11px] font-mono text-emerald-400">
-            <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
-            Causal Replay Active
-          </span>
-        </div>
-      </header>
-
-      {/* Main Container */}
-      <main className="flex-1 p-6 flex flex-col gap-6 max-w-7xl mx-auto w-full">
-        {loading && (
-          <div className="flex items-center justify-center p-16 text-slate-400 font-mono text-sm">
-            <div className="flex flex-col items-center gap-3">
-              <div className="w-8 h-8 border-2 border-red-500 border-t-transparent rounded-full animate-spin" />
-              <span>
-                Loading {currentEvent.circuitName} geometry and analytical replay frames...
+              <span className="e-name">{e.short}</span>
+              <span className="e-meta">
+                2024 · {e.session} · #{e.sessionId}
               </span>
+            </button>
+          ))}
+        </div>
+      </div>
+
+      <div className="rp-main">
+        {/* Timing tower */}
+        <section className="rp-col tower-col" aria-label="Timing tower">
+          <div className="rp-col-head">
+            <span className="tower-lap">
+              {leaderLap !== null ? (
+                <>
+                  <span>LAP </span>
+                  {leaderLap}
+                </>
+              ) : (
+                <span>TIMING</span>
+              )}
+            </span>
+            <div className="seg sans">
+              <button className={gapMode === 'interval' ? 'active' : undefined} onClick={() => setGapMode('interval')}>
+                Interval
+              </button>
+              <button className={gapMode === 'leader' ? 'active' : undefined} onClick={() => setGapMode('leader')}>
+                Leader
+              </button>
             </div>
           </div>
-        )}
-
-        {error && (
-          <div className="p-4 rounded-xl bg-red-950/60 border border-red-800 text-red-300 font-mono text-xs">
-            Error loading replay: {error}
+          <div className="rp-col-body">
+            {phase === 'ready' ? (
+              <TimingTower rows={standings} drivers={drivers} selected={selected} onSelect={setSelected} mode={gapMode} />
+            ) : (
+              <TowerSkeleton />
+            )}
           </div>
-        )}
+        </section>
 
-        {!loading && !error && manifest && (
-          <>
-            {/* Interactive Grid: Timing Tower + Circuit Canvas + Telemetry HUD */}
-            <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-              {/* Timing Tower (3 cols) */}
-              <div className="lg:col-span-3">
-                <TimingTower
-                  drivers={driversMap}
-                  cars={activeCars}
-                  selectedDriverNumber={selectedDriverNumber}
-                  onSelectDriver={(num) => setSelectedDriverNumber(num)}
-                />
-              </div>
+        {/* Circuit */}
+        <section className="rp-col stage-col" aria-label="Circuit map">
+          <div style={{ position: 'relative', flex: 1, minHeight: 0, display: 'flex' }}>
+            <TrackCanvas
+              ref={canvasApi}
+              model={model}
+              geometry={geometry}
+              drivers={drivers}
+              timeRef={timeRef}
+              smooth={smooth}
+              selected={selected}
+              onSelect={setSelected}
+              labels={labels}
+              trails={trails}
+              follow={follow}
+            />
 
-              {/* Center Stage: Circuit Canvas (6 cols) */}
-              <div className="lg:col-span-6 flex flex-col items-center gap-4">
-                <CircuitCanvas
-                  geometry={geometry}
-                  cars={activeCars}
-                  drivers={driversMap}
-                  selectedDriverNumber={selectedDriverNumber}
-                  onSelectDriver={(num) => setSelectedDriverNumber(num)}
-                  width={620}
-                  height={650}
-                />
+            {geometry && (
+              <div className="stage-chip stage-tl">
+                <b>{geometry.name}</b>
+                <span className="mono dim">{(geometry.length_meters / 1000).toFixed(3)} km</span>
+                {geometry.corners_count ? <span className="mono dim">{geometry.corners_count} turns</span> : null}
+                {geometry.validation_status && <span className="badge green">{geometry.validation_status}</span>}
               </div>
+            )}
 
-              {/* Right Stage: Driver Telemetry HUD (3 cols) */}
-              <div className="lg:col-span-3">
-                <TelemetryHUD driver={selectedDriver} carState={selectedCarState} />
-              </div>
+            <div className="stage-chip stage-tr" role="toolbar" aria-label="Map view">
+              <button className="btn" onClick={() => canvasApi.current?.zoomBy(1.3)} aria-label="Zoom in" title="Zoom in (scroll)">
+                +
+              </button>
+              <button className="btn" onClick={() => canvasApi.current?.zoomBy(1 / 1.3)} aria-label="Zoom out" title="Zoom out">
+                −
+              </button>
+              <button className="btn" onClick={() => canvasApi.current?.reset()} title="Fit track (double-click map)">
+                Fit
+              </button>
+              <span className="sep" />
+              <button className={`btn${follow ? ' on' : ''}`} onClick={() => setFollow((f) => !f)} title="Follow selected car (F)">
+                Follow
+              </button>
+              <button
+                className={`btn${labels === 'all' ? ' on' : ''}`}
+                onClick={() => setLabels((l) => (l === 'all' ? 'selected' : 'all'))}
+                title="Show all driver labels (L)"
+              >
+                Labels
+              </button>
+              <button className={`btn${trails ? ' on' : ''}`} onClick={() => setTrails((v) => !v)} title="Show trails">
+                Trails
+              </button>
             </div>
 
-            {/* Bottom: Playback Controls */}
-            <div className="w-full">
-              <ReplayControls
-                isPlaying={isPlaying}
-                currentTimeMs={currentTimeMs}
-                startMs={manifest.start_epoch_ms}
-                endMs={manifest.end_epoch_ms}
-                playbackSpeed={playbackSpeed}
-                onTogglePlay={() => setIsPlaying(!isPlaying)}
-                onSeek={(targetMs) => setCurrentTimeMs(targetMs)}
-                onChangeSpeed={(s) => setPlaybackSpeed(s)}
-                onStep={(deltaMs) => {
-                  setCurrentTimeMs((prev) =>
-                    Math.max(manifest.start_epoch_ms, Math.min(manifest.end_epoch_ms, prev + deltaMs))
-                  );
-                }}
-              />
-            </div>
-          </>
-        )}
-      </main>
+            {phase === 'ready' && (
+              <div className="stage-chip stage-bl">
+                <span className="mono">{activeCount} cars on track</span>
+                <span>·</span>
+                <span>{smooth ? 'Interpolated motion' : 'Causal samples only'}</span>
+                <span>·</span>
+                <span>Scroll to zoom, drag to pan</span>
+              </div>
+            )}
+
+            {phase !== 'ready' && (
+              <div className="stage-overlay">
+                {phase === 'error' ? (
+                  <div className="box" style={{ maxWidth: 440, textAlign: 'center' }}>
+                    <div className="alert">
+                      <b>Couldn’t load this replay.</b>
+                      <div style={{ marginTop: 4, wordBreak: 'break-word' }}>{error}</div>
+                    </div>
+                    <span className="dim" style={{ fontSize: 12 }}>Check that the backend is running on :8000.</span>
+                    <button className="btn" onClick={() => setReloadKey((k) => k + 1)}>
+                      Retry
+                    </button>
+                  </div>
+                ) : (
+                  <div className="box">
+                    <div className="spinner" />
+                    <span>{phase === 'meta' ? 'Loading circuit & session…' : 'Loading telemetry frames…'}</span>
+                    <div className="progress">
+                      <span style={{ width: `${phase === 'meta' ? 8 : 10 + progress * 90}%` }} />
+                    </div>
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
+        </section>
+
+        {/* Driver */}
+        <section className="rp-col hud-col" aria-label="Driver telemetry">
+          <div className="rp-col-head">
+            <span className="panel-title">Driver telemetry</span>
+            {manifest && (
+              <select
+                className="select"
+                style={{ width: 150, height: 28, fontSize: 12 }}
+                value={selected ?? ''}
+                onChange={(e) => setSelected(Number(e.target.value))}
+                aria-label="Select driver"
+              >
+                {manifest.drivers
+                  .slice()
+                  .sort((a, b) => a.code.localeCompare(b.code))
+                  .map((d) => (
+                    <option key={d.driver_number} value={d.driver_number}>
+                      {d.code} · #{d.driver_number}
+                    </option>
+                  ))}
+              </select>
+            )}
+          </div>
+          <div className="rp-col-body">
+            <DriverPanel
+              model={model}
+              driver={selected !== null ? drivers[selected] ?? null : null}
+              standing={selectedStanding}
+              telemetry={selectedTelemetry}
+              time={uiTime}
+              onSeek={seek}
+            />
+          </div>
+        </section>
+      </div>
+
+      <Transport
+        playing={playing}
+        time={uiTime}
+        startMs={startMs}
+        endMs={endMs}
+        speed={speed}
+        smooth={smooth}
+        onToggle={togglePlay}
+        onSeek={seek}
+        onStep={(d) => seek(timeRef.current + d)}
+        onSpeed={setSpeed}
+        onSmooth={setSmooth}
+      />
+    </div>
+  );
+}
+
+function TowerSkeleton() {
+  return (
+    <div style={{ padding: '6px 12px' }}>
+      {Array.from({ length: 12 }).map((_, i) => (
+        <div key={i} className="row" style={{ height: 34 }}>
+          <div className="skeleton" style={{ width: 16, height: 10 }} />
+          <div className="skeleton" style={{ width: 36, height: 10 }} />
+          <div className="skeleton grow" style={{ height: 10, opacity: 0.6 }} />
+          <div className="skeleton" style={{ width: 48, height: 10 }} />
+        </div>
+      ))}
     </div>
   );
 }

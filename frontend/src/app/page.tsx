@@ -1,340 +1,332 @@
 'use client';
 
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
+import Link from 'next/link';
+import './overview.css';
 import { apexApi } from '../lib/api-client';
-import { Event, Session, RaceResult, HealthResponse } from '../types/api';
+import { Event, Session, RaceResult } from '../types/api';
 
-export default function HomePage() {
-  const [health, setHealth] = useState<HealthResponse | null>(null);
+export default function OverviewPage() {
   const [events, setEvents] = useState<Event[]>([]);
-  const [selectedEventId, setSelectedEventId] = useState<number | null>(null);
+  const [season, setSeason] = useState<number | null>(null);
+  const [selectedId, setSelectedId] = useState<number | null>(null);
   const [sessions, setSessions] = useState<Session[]>([]);
   const [results, setResults] = useState<RaceResult[]>([]);
-  const [loading, setLoading] = useState<boolean>(true);
+  const [loading, setLoading] = useState(true);
+  const [detailLoading, setDetailLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    async function loadInitial() {
-      try {
-        setLoading(true);
-        const [healthData, eventsData] = await Promise.all([
-          apexApi.getHealth().catch(() => null),
-          apexApi.getEvents(),
-        ]);
-        setHealth(healthData);
-        setEvents(eventsData);
-        if (eventsData.length > 0) {
-          setSelectedEventId(eventsData[0].id);
+    apexApi
+      .getEvents()
+      .then((evs) => {
+        const sorted = [...evs].sort((a, b) => b.season_year - a.season_year || a.round - b.round);
+        setEvents(sorted);
+        if (sorted.length) {
+          setSeason(sorted[0].season_year);
+          setSelectedId(sorted[0].id);
         }
-      } catch (err: any) {
-        setError(err.message || 'Failed to connect to APEX Backend');
-      } finally {
-        setLoading(false);
-      }
-    }
-    loadInitial();
+      })
+      .catch((e: unknown) => setError(e instanceof Error ? e.message : 'Failed to reach the APEX backend'))
+      .finally(() => setLoading(false));
   }, []);
 
   useEffect(() => {
-    if (selectedEventId === null) return;
-    const eventId = selectedEventId;
+    if (selectedId === null) return;
+    let alive = true;
+    setDetailLoading(true);
+    Promise.all([apexApi.getEventSessions(selectedId), apexApi.getEventResults(selectedId)])
+      .then(([s, r]) => {
+        if (!alive) return;
+        setSessions(s);
+        setResults([...r].sort((a, b) => a.position_order - b.position_order));
+      })
+      .catch((e) => {
+        console.error('Event detail failed', e);
+        if (alive) {
+          setSessions([]);
+          setResults([]);
+        }
+      })
+      .finally(() => alive && setDetailLoading(false));
+    return () => {
+      alive = false;
+    };
+  }, [selectedId]);
 
-    async function loadEventData() {
-      try {
-        const [sessData, resData] = await Promise.all([
-          apexApi.getEventSessions(eventId),
-          apexApi.getEventResults(eventId),
-        ]);
-        setSessions(sessData);
-        setResults(resData);
-      } catch (err: any) {
-        console.error('Failed to load event data:', err);
-      }
-    }
-    loadEventData();
-  }, [selectedEventId]);
-
-  const selectedEvent = events.find((e) => e.id === selectedEventId);
+  const seasons = useMemo(() => Array.from(new Set(events.map((e) => e.season_year))).sort((a, b) => b - a), [events]);
+  const visible = events.filter((e) => season === null || e.season_year === season);
+  const event = events.find((e) => e.id === selectedId) ?? null;
+  const podium = results.filter((r) => r.position !== null && r.position <= 3);
+  const winner = results.find((r) => r.position === 1);
+  const fastest = results.find((r) => r.fastest_lap_rank === 1);
+  const finishers = results.filter((r) => r.position !== null).length;
 
   return (
-    <main style={{ maxWidth: 1200, margin: '0 auto', padding: '32px 24px' }}>
-      {/* Header */}
-      <header
-        style={{
-          display: 'flex',
-          justifyContent: 'space-between',
-          alignItems: 'center',
-          borderBottom: '1px solid #1e293b',
-          paddingBottom: 20,
-          marginBottom: 32,
-        }}
-      >
+    <main className="page">
+      <div className="page-head">
         <div>
-          <h1 style={{ margin: 0, fontSize: 28, fontWeight: 700, color: '#f8fafc' }}>
-            APEX <span style={{ color: '#e10600', fontSize: 20 }}>// F1 INTELLIGENCE</span>
-          </h1>
-          <p style={{ margin: '4px 0 0 0', color: '#94a3b8', fontSize: 14 }}>
-            Phase 1 & 2: Backend Foundation & Historical Race Replay Engine
+          <div className="eyebrow accent">Data hub</div>
+          <h1 className="h1">Race weekends</h1>
+          <p className="lede">
+            Persisted events, sessions and official classifications. Open a replay to watch the opening lap, or run the
+            strategy simulator against a grid.
           </p>
         </div>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
-          <a
-            href="/simulation"
-            style={{
-              display: 'inline-flex',
-              alignItems: 'center',
-              gap: 6,
-              backgroundColor: '#e10600',
-              color: '#ffffff',
-              padding: '6px 14px',
-              borderRadius: 6,
-              fontSize: 12,
-              fontWeight: 600,
-              textDecoration: 'none',
-              fontFamily: 'monospace',
-            }}
-          >
-            Strategy Simulator →
-          </a>
-          <a
-            href="/replay"
-            style={{
-              display: 'inline-flex',
-              alignItems: 'center',
-              gap: 6,
-              backgroundColor: '#1e293b',
-              color: '#f8fafc',
-              border: '1px solid #334155',
-              padding: '6px 14px',
-              borderRadius: 6,
-              fontSize: 12,
-              fontWeight: 600,
-              textDecoration: 'none',
-              fontFamily: 'monospace',
-            }}
-          >
-            Race Replay →
-          </a>
-          {health ? (
-            <div
-              style={{
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: 8,
-                backgroundColor: '#064e3b',
-                color: '#6ee7b7',
-                padding: '6px 12px',
-                borderRadius: 9999,
-                fontSize: 12,
-                fontWeight: 600,
-              }}
-            >
-              <span
-                style={{
-                  width: 8,
-                  height: 8,
-                  borderRadius: '50%',
-                  backgroundColor: '#10b981',
-                }}
-              />
-              API v{health.version} ({health.database})
-            </div>
-          ) : (
-            <div
-              style={{
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: 8,
-                backgroundColor: '#7f1d1d',
-                color: '#fca5a5',
-                padding: '6px 12px',
-                borderRadius: 9999,
-                fontSize: 12,
-                fontWeight: 600,
-              }}
-            >
-              Backend Offline
-            </div>
-          )}
+        <div className="ov-tools">
+          <Link href="/replay" className="ov-tool">
+            <span className="ov-tool-icon">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+                <path d="M5 4v16l14-8z" />
+              </svg>
+            </span>
+            <span>
+              <b>Race replay</b>
+              <small>Multi-car telemetry on track</small>
+            </span>
+          </Link>
+          <Link href="/simulation" className="ov-tool">
+            <span className="ov-tool-icon">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+                <path d="M3 3v18h18M7 15l4-4 3 3 6-6" />
+              </svg>
+            </span>
+            <span>
+              <b>Strategy simulator</b>
+              <small>Monte Carlo + CRN counterfactuals</small>
+            </span>
+          </Link>
         </div>
-      </header>
+      </div>
 
       {error && (
-        <div
-          style={{
-            backgroundColor: '#450a0a',
-            border: '1px solid #991b1b',
-            color: '#fecaca',
-            padding: '12px 16px',
-            borderRadius: 8,
-            marginBottom: 24,
-            fontSize: 14,
-          }}
-        >
-          {error}
+        <div className="alert" style={{ marginBottom: 20 }}>
+          <b>Backend unreachable.</b> {error}
         </div>
       )}
 
-      {/* Event Selector */}
-      <section style={{ marginBottom: 32 }}>
-        <h2 style={{ fontSize: 18, color: '#cbd5e1', marginBottom: 12 }}>
-          Select Grand Prix Event
-        </h2>
-        <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap' }}>
-          {events.map((ev) => (
-            <button
-              key={ev.id}
-              onClick={() => setSelectedEventId(ev.id)}
-              style={{
-                backgroundColor: selectedEventId === ev.id ? '#e10600' : '#1e293b',
-                color: '#ffffff',
-                border: 'none',
-                borderRadius: 6,
-                padding: '10px 18px',
-                cursor: 'pointer',
-                fontWeight: 600,
-                fontSize: 14,
-                transition: 'background-color 0.15s',
-              }}
-            >
-              {ev.season_year} R{ev.round}: {ev.event_name}
-            </button>
-          ))}
-          {events.length === 0 && !loading && (
-            <p style={{ color: '#64748b' }}>No events persisted in database yet.</p>
-          )}
-        </div>
-      </section>
-
-      {selectedEvent && (
-        <>
-          {/* Circuit Info Card */}
-          <div
-            style={{
-              backgroundColor: '#0f172a',
-              border: '1px solid #1e293b',
-              borderRadius: 8,
-              padding: 20,
-              marginBottom: 28,
-            }}
-          >
-            <h3 style={{ margin: '0 0 8px 0', fontSize: 20, color: '#f1f5f9' }}>
-              {selectedEvent.event_name} ({selectedEvent.season_year})
-            </h3>
-            <p style={{ margin: 0, color: '#94a3b8', fontSize: 14 }}>
-              Circuit: <strong style={{ color: '#f8fafc' }}>{selectedEvent.circuit.name}</strong> ({selectedEvent.circuit.location}, {selectedEvent.circuit.country})
-              {' — '}Date: {selectedEvent.date} {selectedEvent.time || ''}
-            </p>
+      <div className="ov-grid">
+        {/* Event rail */}
+        <aside className="panel ov-rail">
+          <div className="panel-head">
+            <span className="panel-title">Events</span>
+            {seasons.length > 1 && (
+              <div className="seg">
+                {seasons.map((s) => (
+                  <button key={s} className={season === s ? 'active' : undefined} onClick={() => setSeason(s)}>
+                    {s}
+                  </button>
+                ))}
+              </div>
+            )}
           </div>
-
-          {/* Sessions Overview */}
-          <section style={{ marginBottom: 32 }}>
-            <h3 style={{ fontSize: 18, color: '#cbd5e1', marginBottom: 14 }}>
-              Grand Prix Sessions ({sessions.length})
-            </h3>
-            <div
-              style={{
-                display: 'grid',
-                gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))',
-                gap: 12,
-              }}
-            >
-              {sessions.map((s) => (
-                <div
-                  key={s.id}
-                  style={{
-                    backgroundColor: '#111827',
-                    border: '1px solid #1f2937',
-                    borderRadius: 6,
-                    padding: 14,
-                  }}
-                >
-                  <div style={{ color: '#e10600', fontSize: 12, fontWeight: 700, textTransform: 'uppercase' }}>
-                    {s.session_type}
+          <div className="ov-rail-list">
+            {loading &&
+              Array.from({ length: 6 }).map((_, i) => (
+                <div key={i} className="ov-ev">
+                  <div className="skeleton" style={{ width: 26, height: 12 }} />
+                  <div className="grow">
+                    <div className="skeleton" style={{ width: '70%', height: 12 }} />
+                    <div className="skeleton" style={{ width: '40%', height: 10, marginTop: 6 }} />
                   </div>
-                  <div style={{ color: '#f9fafb', fontSize: 16, fontWeight: 600, margin: '4px 0' }}>
-                    {s.session_name}
-                  </div>
-                  <div style={{ color: '#9ca3af', fontSize: 12 }}>
-                    {s.date_start ? new Date(s.date_start).toLocaleString() : 'Date TBD'}
-                  </div>
-                  {s.source_session_key && (
-                    <div style={{ color: '#6b7280', fontSize: 11, marginTop: 4 }}>
-                      OpenF1 Key: {s.source_session_key}
-                    </div>
-                  )}
                 </div>
               ))}
-            </div>
-          </section>
+            {!loading && visible.length === 0 && (
+              <div className="empty" style={{ margin: 12 }}>
+                <h3>No events yet</h3>
+                <p>Run the ingestion scripts to persist race weekends.</p>
+              </div>
+            )}
+            {visible.map((ev) => (
+              <button
+                key={ev.id}
+                className={`ov-ev${ev.id === selectedId ? ' active' : ''}`}
+                onClick={() => setSelectedId(ev.id)}
+              >
+                <span className="ov-round mono">R{String(ev.round).padStart(2, '0')}</span>
+                <span className="grow" style={{ minWidth: 0 }}>
+                  <span className="ov-ev-name">{ev.event_name}</span>
+                  <span className="ov-ev-meta">
+                    {ev.circuit.country ?? ev.circuit.location} · {fmtDate(ev.date)}
+                  </span>
+                </span>
+              </button>
+            ))}
+          </div>
+        </aside>
 
-          {/* Race Results Table */}
-          <section>
-            <h3 style={{ fontSize: 18, color: '#cbd5e1', marginBottom: 14 }}>
-              Race Classification ({results.length} Drivers)
-            </h3>
-            <div
-              style={{
-                overflowX: 'auto',
-                backgroundColor: '#0f172a',
-                borderRadius: 8,
-                border: '1px solid #1e293b',
-              }}
-            >
-              <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left', fontSize: 14 }}>
-                <thead>
-                  <tr style={{ borderBottom: '1px solid #334155', color: '#94a3b8' }}>
-                    <th style={{ padding: '12px 16px' }}>Pos</th>
-                    <th style={{ padding: '12px 16px' }}>No</th>
-                    <th style={{ padding: '12px 16px' }}>Driver</th>
-                    <th style={{ padding: '12px 16px' }}>Constructor</th>
-                    <th style={{ padding: '12px 16px' }}>Grid</th>
-                    <th style={{ padding: '12px 16px' }}>Laps</th>
-                    <th style={{ padding: '12px 16px' }}>Time / Status</th>
-                    <th style={{ padding: '12px 16px' }}>Points</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {results.map((res) => (
-                    <tr
-                      key={res.id}
-                      style={{
-                        borderBottom: '1px solid #1e293b',
-                        backgroundColor: res.position === 1 ? 'rgba(225, 6, 0, 0.08)' : 'transparent',
-                      }}
-                    >
-                      <td style={{ padding: '12px 16px', fontWeight: 700, color: res.position === 1 ? '#ef4444' : '#f8fafc' }}>
-                        {res.position_text}
-                      </td>
-                      <td style={{ padding: '12px 16px', color: '#94a3b8' }}>
-                        {res.number || '—'}
-                      </td>
-                      <td style={{ padding: '12px 16px', fontWeight: 600, color: '#f1f5f9' }}>
-                        {res.driver.full_name} {res.driver.code && `(${res.driver.code})`}
-                      </td>
-                      <td style={{ padding: '12px 16px', color: '#cbd5e1' }}>
-                        {res.constructor.name}
-                      </td>
-                      <td style={{ padding: '12px 16px', color: '#94a3b8' }}>
-                        {res.grid_position}
-                      </td>
-                      <td style={{ padding: '12px 16px', color: '#94a3b8' }}>
-                        {res.laps}
-                      </td>
-                      <td style={{ padding: '12px 16px', color: '#94a3b8' }}>
-                        {res.time_string || res.status}
-                      </td>
-                      <td style={{ padding: '12px 16px', fontWeight: 700, color: res.points > 0 ? '#10b981' : '#64748b' }}>
-                        {res.points}
-                      </td>
-                    </tr>
+        {/* Detail */}
+        <section className="stack" style={{ minWidth: 0 }}>
+          {event ? (
+            <>
+              <div className="panel ov-hero">
+                <div>
+                  <div className="eyebrow">
+                    {event.season_year} · Round {event.round}
+                  </div>
+                  <h2 className="ov-hero-title">{event.event_name}</h2>
+                  <div className="muted" style={{ fontSize: 13 }}>
+                    {event.circuit.name} · {[event.circuit.location, event.circuit.country].filter(Boolean).join(', ')}
+                  </div>
+                </div>
+                <div className="ov-hero-meta mono">
+                  <span>{fmtDate(event.date, true)}</span>
+                  {event.time && <span className="dim">{event.time.replace('Z', ' UTC')}</span>}
+                </div>
+              </div>
+
+              <div className="kpis">
+                <Kpi label="Winner" value={winner ? winner.driver.code ?? winner.driver.last_name : '—'} sub={winner?.constructor.name} />
+                <Kpi label="Race time" value={winner?.time_string ?? '—'} sub={winner ? `${winner.laps} laps` : undefined} mono />
+                <Kpi
+                  label="Fastest lap"
+                  value={fastest?.fastest_lap_time ?? '—'}
+                  sub={fastest ? fastest.driver.full_name : undefined}
+                  mono
+                  accent="var(--purple)"
+                />
+                <Kpi label="Classified" value={results.length ? `${finishers}/${results.length}` : '—'} sub="finishers / starters" mono />
+              </div>
+
+              {sessions.length > 0 && (
+                <div className="ov-sessions">
+                  {sessions.map((s) => (
+                    <div key={s.id} className="ov-session">
+                      <span className="badge">{s.session_type}</span>
+                      <div className="ov-session-name">{s.session_name}</div>
+                      <div className="mono dim" style={{ fontSize: 11.5 }}>
+                        {s.date_start ? new Date(s.date_start).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' }) : 'Date TBD'}
+                      </div>
+                      {s.source_session_key && <div className="mono dim" style={{ fontSize: 11 }}>OpenF1 {s.source_session_key}</div>}
+                    </div>
                   ))}
-                </tbody>
-              </table>
-            </div>
-          </section>
-        </>
-      )}
+                </div>
+              )}
+
+              {podium.length === 3 && (
+                <div className="ov-podium">
+                  {[podium[1], podium[0], podium[2]].map((r) => (
+                    <div key={r.id} className={`ov-step p${r.position}`}>
+                      <span className="ov-step-pos mono">P{r.position}</span>
+                      <span className="ov-step-code">{r.driver.code ?? r.driver.last_name}</span>
+                      <span className="ov-step-name">{r.driver.full_name}</span>
+                      <span className="dim" style={{ fontSize: 12 }}>
+                        {r.constructor.name}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              )}
+
+              <div className="panel">
+                <div className="panel-head">
+                  <span className="panel-title">Classification</span>
+                  {detailLoading && <div className="spinner" style={{ width: 14, height: 14 }} />}
+                </div>
+                {results.length === 0 && !detailLoading ? (
+                  <div className="empty" style={{ margin: 16 }}>
+                    <h3>No classification stored</h3>
+                    <p>Results for this event haven’t been ingested.</p>
+                  </div>
+                ) : (
+                  <div className="table-wrap">
+                    <table className="table">
+                      <thead>
+                        <tr>
+                          <th className="num">Pos</th>
+                          <th>Driver</th>
+                          <th>Constructor</th>
+                          <th className="num">Grid</th>
+                          <th className="num">+/−</th>
+                          <th className="num">Laps</th>
+                          <th>Time / status</th>
+                          <th className="num">Pts</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {results.map((r) => {
+                          const delta = r.position !== null && r.grid_position > 0 ? r.grid_position - r.position : null;
+                          return (
+                            <tr key={r.id}>
+                              <td className="num" style={{ fontWeight: 700, color: r.position === null ? 'var(--text-3)' : undefined }}>
+                                {r.position_text}
+                              </td>
+                              <td>
+                                <span className="row" style={{ gap: 8 }}>
+                                  <span className="mono" style={{ fontWeight: 700, width: 36 }}>
+                                    {r.driver.code ?? '—'}
+                                  </span>
+                                  <span>{r.driver.full_name}</span>
+                                  {r.fastest_lap_rank === 1 && <span className="badge purple">FL</span>}
+                                </span>
+                              </td>
+                              <td className="muted">{r.constructor.name}</td>
+                              <td className="num dim">{r.grid_position || 'PL'}</td>
+                              <td
+                                className="num"
+                                style={{
+                                  color: delta === null || delta === 0 ? 'var(--text-4)' : delta > 0 ? 'var(--green)' : 'var(--red)',
+                                  fontWeight: 600,
+                                }}
+                              >
+                                {delta === null ? '' : delta > 0 ? `▲${delta}` : delta < 0 ? `▼${-delta}` : '–'}
+                              </td>
+                              <td className="num dim">{r.laps}</td>
+                              <td className="mono" style={{ color: r.time_string ? 'var(--text)' : 'var(--text-3)', fontSize: 12.5 }}>
+                                {r.time_string ?? r.status}
+                              </td>
+                              <td className="num" style={{ fontWeight: 700, color: r.points > 0 ? 'var(--text)' : 'var(--text-4)' }}>
+                                {r.points || ''}
+                              </td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+              </div>
+            </>
+          ) : (
+            !loading && (
+              <div className="empty">
+                <h3>Select an event</h3>
+                <p>Choose a race weekend on the left to see its sessions and classification.</p>
+              </div>
+            )
+          )}
+        </section>
+      </div>
     </main>
   );
+}
+
+function Kpi({
+  label,
+  value,
+  sub,
+  mono,
+  accent,
+}: {
+  label: string;
+  value: string;
+  sub?: string;
+  mono?: boolean;
+  accent?: string;
+}) {
+  return (
+    <div className="kpi">
+      <div className="kpi-label">{label}</div>
+      <div className={`kpi-value${mono ? ' mono' : ''}`} style={{ color: accent }}>
+        {value}
+      </div>
+      {sub && <div className="kpi-sub">{sub}</div>}
+    </div>
+  );
+}
+
+function fmtDate(d: string, long = false) {
+  const dt = new Date(d + (d.length === 10 ? 'T00:00:00Z' : ''));
+  if (Number.isNaN(dt.getTime())) return d;
+  return dt.toLocaleDateString(undefined, long ? { weekday: 'short', day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' } : { day: 'numeric', month: 'short', timeZone: 'UTC' });
 }
