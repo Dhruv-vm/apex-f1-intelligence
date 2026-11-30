@@ -1,27 +1,22 @@
 import React from 'react';
+import type { Metadata, Viewport } from 'next';
+import './globals.css';
+import { TopBar } from '../components/shell/TopBar';
 
-export const metadata = {
+export const metadata: Metadata = {
   title: 'APEX — Formula 1 Intelligence',
   description: 'Rigorous, research-driven Formula 1 intelligence platform',
 };
 
-export default function RootLayout({
-  children,
-}: {
-  children: React.ReactNode;
-}) {
+export const viewport: Viewport = {
+  themeColor: '#07080b',
+};
+
+export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
     <html lang="en">
-      <body
-        style={{
-          margin: 0,
-          padding: 0,
-          backgroundColor: '#0a0d14',
-          color: '#e2e8f0',
-          fontFamily:
-            '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif',
-        }}
-      >
+      <body>
+        <TopBar />
         {children}
       </body>
     </html>

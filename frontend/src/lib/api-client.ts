@@ -116,6 +116,17 @@ export const apexApi = {
     return fetchJson<SimulationRunResult>(`/simulation/runs/${runId}`);
   },
 
+  getSimulationJob: (jobId: string): Promise<{
+    job_id: string;
+    job_type: string;
+    status: 'PENDING' | 'RUNNING' | 'COMPLETED' | 'FAILED';
+    progress_pct: number;
+    result?: any;
+    error?: string;
+  }> => {
+    return fetchJson(`/simulation/jobs/${jobId}`);
+  },
+
   runCounterfactualStrategy: (body: any): Promise<CounterfactualComparisonReport> => {
     return fetchJson<CounterfactualComparisonReport>('/simulation/counterfactual', {
       method: 'POST',
